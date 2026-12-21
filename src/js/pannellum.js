@@ -124,7 +124,7 @@ var defaultConfig = {
 // When setting strings in external configuration, `\n` should be used instead of `<br>` to insert line breaks
 defaultConfig.strings = {
     // Labels
-    loadButtonLabel: 'Click to<br>Load<br>Panorama',
+    loadButtonLabel: 'Click to\nLoad\nPanorama',
     loadingLabel: 'Loading...',
     bylineLabel: 'by %s',    // One substitution: author
 
@@ -205,7 +205,9 @@ infoDisplay.load.boxp = document.createElement('p');
 infoDisplay.load.box.appendChild(infoDisplay.load.boxp);
 infoDisplay.load.lbox = document.createElement('div');
 infoDisplay.load.lbox.className = 'pnlm-lbox';
-infoDisplay.load.lbox.innerHTML = '<div class="pnlm-loading"></div>';
+var spinner = document.createElement('div');
+spinner.className = 'pnlm-loading';
+infoDisplay.load.lbox.appendChild(spinner);
 infoDisplay.load.box.appendChild(infoDisplay.load.lbox);
 infoDisplay.load.lbar = document.createElement('div');
 infoDisplay.load.lbar.className = 'pnlm-lbar';
@@ -309,16 +311,6 @@ processOptions(true);
  * @private
  */
 function init() {
-    // Display an error for IE 9 as it doesn't work but also doesn't otherwise
-    // show an error (older versions don't work at all)
-    // Based on: http://stackoverflow.com/a/10965203
-    var div = document.createElement("div");
-    div.innerHTML = "<!--[if lte IE 9]><i></i><![endif]-->";
-    if (div.getElementsByTagName("i").length == 1) {
-        anError();
-        return;
-    }
-
     origHfov = config.hfov;
     origPitch = config.pitch;
 
@@ -373,7 +365,7 @@ function init() {
             var a = document.createElement('a');
             a.href = sanitizeURL(e.target.src, true);
             a.textContent = a.href;
-            anError(config.strings.fileAccessError.replace('%s', a.outerHTML));
+            anError(config.strings.fileAccessError, [a]);
         };
         
         for (i = 0; i < panoImage.length; i++) {
@@ -421,12 +413,12 @@ function init() {
                     var a = document.createElement('a');
                     a.href = sanitizeURL(p, true);
                     a.textContent = a.href;
-                    anError(config.strings.fileAccessError.replace('%s', a.outerHTML));
+                    anError(config.strings.fileAccessError, [a]);
                     return;
                 }
                 var img = this.response;
                 parseGPanoXMP(img, p);
-                infoDisplay.load.msg.innerHTML = '';
+                infoDisplay.load.msg.textContent = '';
             };
             xhr.onprogress = function(e) {
                 if (e.lengthComputable) {
@@ -447,7 +439,7 @@ function init() {
                         numerator = e.loaded;
                         denominator = e.total;
                     }
-                    infoDisplay.load.msg.innerHTML = numerator + ' / ' + denominator + ' ' + unit;
+                    infoDisplay.load.msg.textContent = numerator + ' / ' + denominator + ' ' + unit;
                 } else {
                     // Display loading spinner
                     infoDisplay.load.lbox.style.display = 'block';
@@ -459,6 +451,7 @@ function init() {
             } catch (e) {
                 // Malformed URL
                 anError(config.strings.malformedURLError);
+                return;
             }
             xhr.responseType = 'blob';
             xhr.setRequestHeader('Accept', 'image/*,*/*;q=0.9');
@@ -681,18 +674,22 @@ function parseGPanoXMP(image, url) {
  * @private
  * @param {string} errorMsg - Error message to display. If not specified, a
  *      generic WebGL error is displayed.
+ * @param {(Node | string)[]} [placeholders] - the replacements for each `%s` placeholder
  */
-function anError(errorMsg) {
+function anError(errorMsg, placeholders) {
     if (errorMsg === undefined)
         errorMsg = config.strings.genericWebGLError;
-    infoDisplay.errorMsg.innerHTML = '<p>' + errorMsg + '</p>';
+    var p = document.createElement('p');
+    p.appendChild(createChildren(errorMsg, placeholders));
+    infoDisplay.errorMsg.textContent = '';
+    infoDisplay.errorMsg.appendChild(p);
     controls.load.style.display = 'none';
     infoDisplay.load.box.style.display = 'none';
     infoDisplay.errorMsg.style.display = 'table';
     error = true;
     loaded = undefined;
     renderContainer.style.display = 'none';
-    fireEvent('error', errorMsg);
+    fireEvent('error', p.textContent);
 }
 
 /**
@@ -713,11 +710,15 @@ function clearError() {
  * Displays an interaction message.
  * @private
  * @param {string} msg - Message to display.
+ * @param {(Node | string)[]} [placeholders] - the replacements for each `%s` placeholder
  */
-function showInteractionMessage(interactionMsg) {
+function showInteractionMessage(interactionMsg, placeholders) {
     infoDisplay.interactionMsg.style.opacity = 1;
 
-    infoDisplay.interactionMsg.innerHTML = '<p>' + interactionMsg + '</p>';
+    var p = document.createElement('p');
+    p.appendChild(createChildren(interactionMsg, placeholders));
+    infoDisplay.interactionMsg.textContent = '';
+    infoDisplay.interactionMsg.appendChild(p);
     infoDisplay.interactionMsg.style.display = 'table';
     fireEvent('messageshown');
 
@@ -1040,7 +1041,7 @@ function onDocumentTouchMove(event) {
  * Event handler for end of touches. Stops panning and/or zooming.
  * @private
  */
-function onDocumentTouchEnd() {
+function onDocumentTouchEnd(event) {
     draggingHotSpot = null;
 
     isUserInteracting = false;
@@ -1121,7 +1122,7 @@ function onDocumentPointerUp(event) {
         if (!defined) {
             pointerIDs = [];
             pointerCoordinates = [];
-            onDocumentTouchEnd();
+            onDocumentTouchEnd(event);
         }
         event.preventDefault();
     }
@@ -1141,7 +1142,10 @@ function onDocumentMouseWheel(event) {
     // Ctrl for zoom
     if (!fullscreenActive && config.mouseZoom == 'ctrl' && !event.ctrlKey) {
         var keyname = navigator.platform.indexOf('Mac') != -1 ? 'control' : 'ctrl';
-        showInteractionMessage(config.strings.ctrlZoomActivate.replace('%s', '<kbd class="pnlm-outline">' + keyname + '</kbd>'));
+        var kbd = document.createElement('kbd');
+        kbd.className = 'pnlm-outline';
+        kbd.textContent = keyname;
+        showInteractionMessage(config.strings.ctrlZoomActivate, [kbd]);
         return;
     }
     clearInteractionMessage();
@@ -1181,7 +1185,7 @@ function onDocumentKeyPress(event) {
     stopOrientation();
 
     // Record key pressed
-    var keynumber = event.which || event.keycode;
+    var keynumber = event.which;
 
     // Override default action for keys that are used
     if (config.capturedKeyNumbers.indexOf(keynumber) < 0)
@@ -1221,7 +1225,7 @@ function clearKeys() {
  */
 function onDocumentKeyUp(event) {
     // Record key pressed
-    var keynumber = event.which || event.keycode;
+    var keynumber = event.which;
     
     // Override default action for keys that are used
     if (config.capturedKeyNumbers.indexOf(keynumber) < 0)
@@ -1796,7 +1800,7 @@ function renderInit() {
         if (event.type == 'webgl error' || event.type == 'no webgl') {
             anError();
         } else if (event.type == 'webgl size error') {
-            anError(config.strings.textureSizeError.replace('%s', event.width).replace('%s', event.maxWidth));
+            anError(config.strings.textureSizeError, [event.width, event.maxWidth]);
         } else {
             anError(config.strings.unknownError);
             throw event;
@@ -1867,11 +1871,11 @@ function createHotSpot(hs) {
     if (hs.cssClass)
         div.className += ' ' + hs.cssClass;
     else
-        div.className += ' pnlm-hotspot pnlm-sprite pnlm-' + escapeHTML(hs.type);
+        div.className += ' pnlm-hotspot pnlm-sprite pnlm-' + hs.type;
 
     var span = document.createElement('span');
     if (hs.text)
-        span.innerHTML = escapeHTML(hs.text);
+        span.appendChild(createChildren(hs.text));
 
     var a;
     if (hs.video) {
@@ -1907,6 +1911,7 @@ function createHotSpot(hs) {
         a.href = sanitizeURL(hs.URL, true);
         if (hs.attributes) {
             for (var key in hs.attributes) {
+                var attributeValue = hs.attributes[key];
                 // The setAttribute method converts the key to a lowercase
                 // string, so we do this conversion ourselves, before examining
                 // it (and we also remove all non-ASCII characters)
@@ -1916,7 +1921,7 @@ function createHotSpot(hs) {
                     // setAttribute is an injection sink, so we need to filter
                     // out HTML event handler attributes and href (which is
                     // specifically sanitized above) to avoid XSS
-                    a.setAttribute(key, hs.attributes[key]);
+                    a.setAttribute(key, attributeValue);
                 } else {
                     console.log('Hot spot attribute skipped.');
                 }
@@ -2124,7 +2129,18 @@ function mergeConfig(sceneId) {
     // Merge default config
     for (k in defaultConfig) {
         if (defaultConfig.hasOwnProperty(k)) {
-            config[k] = defaultConfig[k];
+            if (k == 'strings') {
+                // Copy the default strings, so that scene- or
+                // config-specific strings don't mutate the shared defaults
+                config.strings = {};
+                for (s in defaultConfig.strings) {
+                    if (defaultConfig.strings.hasOwnProperty(s)) {
+                        config.strings[s] = defaultConfig.strings[s];
+                    }
+                }
+            } else {
+                config[k] = defaultConfig[k];
+            }
         }
     }
     
@@ -2134,7 +2150,7 @@ function mergeConfig(sceneId) {
             if (k == 'strings') {
                 for (s in initialConfig.default.strings) {
                     if (initialConfig.default.strings.hasOwnProperty(s)) {
-                        config.strings[s] = escapeHTML(initialConfig.default.strings[s]);
+                        config.strings[s] = String(initialConfig.default.strings[s]);
                     }
                 }
             } else {
@@ -2154,7 +2170,7 @@ function mergeConfig(sceneId) {
                 if (k == 'strings') {
                     for (s in scene.strings) {
                         if (scene.strings.hasOwnProperty(s)) {
-                            config.strings[s] = escapeHTML(scene.strings[s]);
+                            config.strings[s] = String(scene.strings[s]);
                         }
                     }
                 } else {
@@ -2174,7 +2190,7 @@ function mergeConfig(sceneId) {
             if (k == 'strings') {
                 for (s in initialConfig.strings) {
                     if (initialConfig.strings.hasOwnProperty(s)) {
-                        config.strings[s] = escapeHTML(initialConfig.strings[s]);
+                        config.strings[s] = String(initialConfig.strings[s]);
                     }
                 }
             } else {
@@ -2220,9 +2236,9 @@ function processOptions(isPreview) {
 
     // Reset title / author display
     if (!config.hasOwnProperty('title'))
-        infoDisplay.title.innerHTML = '';
+        infoDisplay.title.textContent = '';
     if (!config.hasOwnProperty('author'))
-        infoDisplay.author.innerHTML = '';
+        infoDisplay.author.textContent = '';
     if (!config.hasOwnProperty('title') && !config.hasOwnProperty('author'))
         infoDisplay.container.style.display = 'none';
     if (config.targetBlank) {
@@ -2231,31 +2247,39 @@ function processOptions(isPreview) {
     }
 
     // Fill in load button label and loading box text
-    controls.load.innerHTML = '<div><p>' + config.strings.loadButtonLabel + '</p></div>';
-    infoDisplay.load.boxp.innerHTML = config.strings.loadingLabel;
+    var loadButtonDiv = document.createElement('div');
+    var loadButtonP = document.createElement('p');
+    loadButtonP.appendChild(createChildren(config.strings.loadButtonLabel));
+    loadButtonDiv.appendChild(loadButtonP);
+    controls.load.textContent = '';
+    controls.load.appendChild(loadButtonDiv);
+    infoDisplay.load.boxp.textContent = '';
+    infoDisplay.load.boxp.appendChild(createChildren(config.strings.loadingLabel));
 
     // Process other options
     for (var key in config) {
       if (config.hasOwnProperty(key)) {
         switch(key) {
             case 'title':
-                infoDisplay.title.innerHTML = escapeHTML(config[key]);
+                infoDisplay.title.textContent = '';
+                infoDisplay.title.appendChild(createChildren(config[key]));
                 infoDisplay.container.style.display = 'inline';
                 break;
             
             case 'author':
-                var authorText = escapeHTML(config[key]);
+                var authorText = createChildren(config[key]);
+                var authorLink = null;
                 if (config.authorURL) {
-                    var authorLink = document.createElement('a');
+                    authorLink = document.createElement('a');
                     authorLink.href = sanitizeURL(config['authorURL'], true);
                     if (config.targetBlank) {
                         authorLink.target = '_blank';
                         authorLink.rel = 'noopener';
                     }
-                    authorLink.innerHTML = escapeHTML(config[key]);
-                    authorText = authorLink.outerHTML;
+                    authorLink.appendChild(authorText);
                 }
-                infoDisplay.author.innerHTML = config.strings.bylineLabel.replace('%s', authorText);
+                infoDisplay.author.textContent = '';
+                infoDisplay.author.appendChild(createChildren(config.strings.bylineLabel, [authorLink || authorText]));
                 infoDisplay.container.style.display = 'inline';
                 break;
             
@@ -2611,21 +2635,40 @@ function startOrientation() {
 }
 
 /**
- * Escapes HTML string (to mitigate possible DOM XSS attacks).
+ * Converts the string `s` into a {@link DocumentFragment}, replacing:
+ * - any linebreaks (`\n`) with `<br />`, and
+ * - any placeholders (`%s`) with the corresponding value in the `placeholders` arg.
+ *
+ * This is a safe alternative to manually constructing an `innerHTML` string.
  * @private
  * @param {string} s - String to escape
- * @returns {string} Escaped string
+ * @param {(Node | string)[]} [placeholders] - the replacements for each `%s` placeholder
+ * @returns {DocumentFragment}
  */
-function escapeHTML(s) {
-    if (!initialConfig.escapeHTML)
-        return String(s).split('\n').join('<br>');
-    return String(s).split(/&/g).join('&amp;')
-        .split('"').join('&quot;')
-        .split("'").join('&#39;')
-        .split('<').join('&lt;')
-        .split('>').join('&gt;')
-        .split('/').join('&#x2f;')
-        .split('\n').join('<br>');  // Allow line breaks
+function createChildren(s, placeholders) {
+    var fragment = document.createDocumentFragment();
+    var segments = String(s).split('%s');
+    for (var i = 0; i < segments.length; i++) {
+        // add the `i-1`th placeholder before adding `i`th string
+        if (i) {
+            var thisPlaceholder = placeholders && i - 1 < placeholders.length ? placeholders[i - 1] : '%s';
+            if (thisPlaceholder instanceof Node) {
+                fragment.appendChild(thisPlaceholder);
+            } else {
+                fragment.appendChild(document.createTextNode(thisPlaceholder));
+            }
+        }
+
+        // replace \n and literal `"<br>"` strings with an actual <br /> element
+        var lines = segments[i].split(/\n|<br *\/?>/i);
+        for (var j = 0; j < lines.length; j++) {
+            if (j) {
+                fragment.appendChild(document.createElement('br'));
+            }
+            fragment.appendChild(document.createTextNode(lines[j]));
+        }
+    }
+    return fragment;
 }
 
 /**
@@ -2773,17 +2816,17 @@ this.setPitchBounds = function(bounds) {
  * Returns the yaw of the center of the view.
  * @memberof Viewer
  * @instance
- * @returns {number} Yaw in degrees
+ * @returns {number} Yaw in degrees [-180, 180]
  */
 this.getYaw = function() {
-    return (config.yaw + 540) % 360 - 180;
+    return ((config.yaw + 180) % 360 + 360) % 360 - 180;
 };
 
 /**
  * Sets the yaw of the center of the view.
  * @memberof Viewer
  * @instance
- * @param {number} yaw - Yaw in degrees [-180, 180]
+ * @param {number} yaw - Yaw in degrees
  * @param {boolean|number} [animated=1000] - Animation duration in milliseconds or false for no animation
  * @param {function} [callback] - Function to call when animation finishes
  * @param {object} [callbackArgs] - Arguments to pass to callback function
@@ -2797,7 +2840,7 @@ this.setYaw = function(yaw, animated, callback, callbackArgs) {
         return this;
     }
     animated = animated == undefined ? 1000: Number(animated);
-    yaw = ((yaw + 180) % 360) - 180; // Keep in bounds
+    yaw = ((yaw + 180) % 360 + 360) % 360 - 180; // Keep in [-180, 180] bounds
     if (animated) {
         // Animate in shortest direction
         if (config.yaw - yaw > 180)
@@ -3387,9 +3430,11 @@ this.off = function(type, listener) {
  */
 function fireEvent(type) {
     if (type in externalEventListeners) {
-        // Reverse iteration is useful, if event listener is removed inside its definition
-        for (var i = externalEventListeners[type].length; i > 0; i--) {
-            externalEventListeners[type][externalEventListeners[type].length - i].apply(null, [].slice.call(arguments, 1));
+        // Iterate over a copy, since listeners may remove themselves (or
+        // others) while the event is being fired
+        var listeners = externalEventListeners[type].slice();
+        for (var i = 0; i < listeners.length; i++) {
+            listeners[i].apply(null, [].slice.call(arguments, 1));
         }
     }
 }
@@ -3429,7 +3474,7 @@ this.destroy = function() {
         container.removeEventListener('blur', clearKeys, false);
         document.removeEventListener('mouseleave', onDocumentMouseUp, false);
     }
-    container.innerHTML = '';
+    container.textContent = '';
     container.classList.remove('pnlm-container');
 };
 

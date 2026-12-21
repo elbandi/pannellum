@@ -25,6 +25,24 @@ window.libpannellum = (function(window, document, undefined) {
 
 'use strict';
 
+// If `trustedTypes` is supported, then the worker will be registered under
+// a policy called `pannellum`.
+var trustedTypesPolicy;
+function createWorkerUrl(url) {
+    if (!window.trustedTypes)
+        return url;
+    if (!trustedTypesPolicy) {
+        trustedTypesPolicy = window.trustedTypes.createPolicy('pannellum', {
+            createScriptURL: function(url) {
+                if (url.slice(0, 5) !== 'blob:')
+                    throw new Error('only Blob URLs are allowed');
+                return url;
+            }
+        });
+    }
+    return trustedTypesPolicy.createScriptURL(url);
+}
+
 /**
  * Creates a new panorama renderer.
  * @constructor
@@ -100,6 +118,8 @@ function Renderer(container, context) {
             gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
             if (program.texture)
                 gl.deleteTexture(program.texture);
+            if (program.texture2)
+                gl.deleteTexture(program.texture2);
             if (program.nodeCache)
                 for (var i = 0; i < program.nodeCache.length; i++)
                     gl.deleteTexture(program.nodeCache[i].texture);
@@ -143,10 +163,8 @@ function Renderer(container, context) {
             if (faceMissing) { // Fill any missing fallback/cubemap faces with background
                 var nbytes = imgSize * imgSize * 4; // RGB, plus non-functional alpha
                 var imageArray = new Uint8ClampedArray(nbytes);
-                var rgb = params.backgroundColor ? params.backgroundColor : [0, 0, 0];
-                rgb[0] *= 255;
-                rgb[1] *= 255;
-                rgb[2] *= 255;
+                var bgColor = globalParams.backgroundColor ? globalParams.backgroundColor : [0, 0, 0];
+                var rgb = [bgColor[0] * 255, bgColor[1] * 255, bgColor[2] * 255];
                 // Maybe filling could be done faster, see e.g., https://stackoverflow.com/questions/1295584/most-efficient-way-to-create-a-zero-filled-javascript-array
                 for (var i = 0; i < nbytes; i++) {
                     imageArray[i++] = rgb[0];
@@ -327,7 +345,8 @@ function Renderer(container, context) {
                 throw {type: 'webgl size error', width: image.width, maxWidth: maxWidth * 2};
             }
         } else if (imageType == 'cubemap') {
-            if (cubeImgWidth > gl.getParameter(gl.MAX_CUBE_MAP_TEXTURE_SIZE)) {
+            maxWidth = gl.getParameter(gl.MAX_CUBE_MAP_TEXTURE_SIZE);
+            if (cubeImgWidth > maxWidth) {
                 console.log('Error: The image is too big; it\'s ' + cubeImgWidth + 'px wide, ' +
                             'but this device\'s maximum supported size is ' + maxWidth + 'px.');
                 throw {type: 'webgl size error', width: cubeImgWidth, maxWidth: maxWidth};
@@ -398,8 +417,8 @@ function Renderer(container, context) {
         program.drawInProgress = false;
 
         // Set background clear color (does not apply to cubemap/fallback image)
-        if (params.backgroundColor !== null) {
-            var color = params.backgroundColor ? params.backgroundColor : [0, 0, 0];
+        if (globalParams.backgroundColor !== null) {
+            var color = globalParams.backgroundColor ? globalParams.backgroundColor : [0, 0, 0];
             gl.clearColor(color[0], color[1], color[2], 1.0);
             gl.clear(gl.COLOR_BUFFER_BIT);
         }
@@ -1022,6 +1041,8 @@ function Renderer(container, context) {
      * @returns {boolean} Whether or not base image tiles are loaded.
      */
     this.isBaseLoaded = function() {
+        if (!gl || imageType != 'multires')
+            return false;
         if (program.currentNodes.length >= 6) {
             for (var i = 0; i < 6; i++) {
                 if (!program.currentNodes[i].textureLoaded) {
@@ -1567,7 +1588,8 @@ function Renderer(container, context) {
     }
 
     // Load images in separate thread when possible
-    var processNextTile;
+    var processNextTile = processNextTileFallback;
+    var worker;
     if (window.Worker && window.createImageBitmap) {
         function workerFunc() {
             self.onmessage = function(e) {
@@ -1588,8 +1610,17 @@ function Renderer(container, context) {
             };
         }
         var workerFuncBlob = new Blob(['(' + workerFunc.toString() + ')()'], {type: 'application/javascript'}),
-            worker = new Worker(URL.createObjectURL(workerFuncBlob)),
-            texturesLoading = {};
+            workerUrl = URL.createObjectURL(workerFuncBlob);
+        try {
+            worker = new Worker(createWorkerUrl(workerUrl));
+        } catch (e) {
+            // This can happen when using a CSP or Trusted Types. In this case,
+            // we will fall back to the main thread.
+            console.warn('Creating the WebWorker was blocked, falling back to main thread.', e);
+        }
+    }
+    if (worker) {
+        var texturesLoading = {};
         worker.onmessage = function(e) {
             var path = e.data[0],
                 success = e.data[1],
@@ -1616,8 +1647,6 @@ function Renderer(container, context) {
             texturesLoading[path] = node;
             worker.postMessage([path, globalParams.crossOrigin]);
         };
-    } else {
-        processNextTile = processNextTileFallback;
     }
     
     /**

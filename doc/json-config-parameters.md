@@ -238,7 +238,9 @@ when the `lookAt` method is called. The default timing function is
 
 ### `escapeHTML` (boolean)
 
-When true, HTML is escaped from configuration strings to help mitigate possible
+HTML is always escaped, using native DOM manipulation (like [`document.createTextNode`](https://developer.mozilla.org/docs/Web/API/Document/createTextNode)) instead of [`innerHTML = …`](https://developer.mozilla.org/docs/Web/API/Element/innerHTML).
+
+Therefore, the only impact of the `escapeHTML` option is to [ban certain Hot Spot attributes](https://nvd.nist.gov/vuln/detail/cve-2026-27210) (such as `on*`), to help mitigate possible
 DOM XSS attacks. This is always `true` when using the standalone viewer since
 the configuration is provided via the URL; it defaults to `false` but can be
 set to `true` when using the API.
@@ -545,3 +547,9 @@ but options specified for individual scenes override these options. The
 the scene ID for the first scene to be displayed. The `scenes` property
 contains a dictionary of scenes, specified by scene IDs. The values assigned to
 these IDs are specific to each scene.
+
+## Trusted Types
+
+Pannellum supports [Trusted Types](https://developer.mozilla.org/docs/Web/API/Trusted_Types_API).
+Since it uses a WebWorker, you'll need to add `"pannellum"` as a trusted policy name.
+This policy is only used to create the WebWorker; it's never used for HTML sanitization.
